@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any, Dict, List, Optional, Annotated
 
 from fastapi import FastAPI, HTTPException, Request
@@ -8,6 +9,8 @@ from fastapi.params import Depends
 from pydantic import BaseModel
 
 from .client import ComposioWrapper
+
+logger = logging.getLogger(__name__)
 
 
 class ToolCall(BaseModel):
@@ -85,8 +88,11 @@ async def list_vapi_tools(
 @app.post("/vapi/tool-calls")
 async def handle_vapi_tool_calls(payload: VapiToolCallsEnvelope, request: Request, composio: Annotated[ComposioWrapper,Depends(dependency=get_composio_wrapper)]) -> Dict[str, Any]:
     connected_account_id = request.query_params.get("connected_account_id")
+    
+    logger.info(f"Received tool call request with connected_account_id: {connected_account_id}")
 
     if not connected_account_id:
+        logger.error("Missing connected_account_id in query parameters")
         raise HTTPException(
             status_code=400,
             detail="connected_account_id query parameter is required on tool execution",
@@ -94,7 +100,11 @@ async def handle_vapi_tool_calls(payload: VapiToolCallsEnvelope, request: Reques
 
     message = payload.message or {}
     tool_calls = message.get("toolCallList") or []
+    logger.info(f"Processing {len(tool_calls)} tool call(s)")
+    logger.debug(f"toolCallList: {tool_calls}")
+    
     if not tool_calls:
+        logger.warning("No tool calls found in payload")
         raise HTTPException(
             status_code=400,
             detail="No tool calls found in Vapi payload",
@@ -103,18 +113,28 @@ async def handle_vapi_tool_calls(payload: VapiToolCallsEnvelope, request: Reques
     async def process_tool_call(call: Dict[str, Any]) -> Dict[str, Any]:
         name = call.get("name")
         tool_call_id = call.get("id") or call.get("toolCallId")
+        
+        logger.info(f"Processing tool call: {name} (id: {tool_call_id})")
 
         if not name:
+            logger.error(f"Tool call {tool_call_id} missing function name")
             return {"toolCallId": tool_call_id, "error": "tool call missing function name"}
 
         try:
+            arguments = call.get("arguments") or {}
+            logger.debug(f"Executing tool {name} with arguments: {arguments}")
+            
             handler_result = await composio.execute_tool(
                 tool=name,
-                arguments=call.get("arguments") or {},
+                arguments=arguments,
                 connected_account_id=connected_account_id,
             )
+            
+            logger.info(f"Tool {name} executed successfully")
+            logger.debug(f"Tool {name} result: {handler_result}")
             return {"toolCallId": tool_call_id, "result": handler_result}
         except Exception as e:
+            logger.error(f"Tool {name} execution failed: {str(e)}", exc_info=True)
             return {"toolCallId": tool_call_id, "error": str(e)}
 
     results = await asyncio.gather(*(process_tool_call(call) for call in tool_calls))
