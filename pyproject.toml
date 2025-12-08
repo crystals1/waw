@@ -1,0 +1,20 @@
+[project]
+name = "testsv"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.9.2",
+    "pydantic-settings>=2.5.2",
+    "typing-extensions>=4.12.2",
+    "composio-client>=1.18.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.3",
+    "pytest-asyncio>=0.24.0",
+]
