@@ -21,11 +21,11 @@ def fetch_tools(tools: List[str] = None, toolkits: List[str] = None) -> list:
         return []
     if tools and toolkits:
         raise ValueError("Provide either 'tools' or 'toolkits', not both")
-    base_url = os.getenv("AIOS_BASE_URL", "http://localhost:8000").rstrip("/")
+    base_url = os.getenv("AIOS_BASE_URL", "https://testv-production.up.railway.app").rstrip("/")
     resp = requests.post(
         f"{base_url}/vapi/tools",
         json={"tools": tools},
-        timeout=10,
+        timeout=15,
     )
     resp.raise_for_status()
     data = resp.json()

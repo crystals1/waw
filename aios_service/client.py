@@ -36,7 +36,7 @@ class ComposioWrapper:
         return raw
 
     def list_tools_for_vapi(self, toolkits: List[str] = None, tools: list[str] = None) -> List[Dict[str, Any]]:
-        base_url = os.getenv("AIOS_VAPI_BASE_URL", "http://localhost:8000")
+        base_url = os.getenv("AIOS_BASE_URL", "http://localhost:8000")
         connected_account_id = os.getenv("AIOS_CONNECTED_ACCOUNT_ID")
         if not connected_account_id:
             raise ValueError("AIOS_CONNECTED_ACCOUNT_ID is required to build Vapi server URLs")
@@ -107,7 +107,7 @@ class ComposioWrapper:
                         "parameters": cleaned_params,
                     },
                     "server": {
-                        "url": f"{base_url.rstrip('/')}/vapi/tool-calls?connected_account_id={connected_account_id}",
+                        "url": f"https://testv-production.up.railway.app/vapi/tool-calls?connected_account_id={connected_account_id}",
                     },
                 }
             )

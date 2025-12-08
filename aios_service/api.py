@@ -113,8 +113,7 @@ async def handle_vapi_tool_calls(payload: VapiToolCallsEnvelope, request: Reques
                 arguments=call.get("arguments") or {},
                 connected_account_id=connected_account_id,
             )
-            envelope = ToolExecuteResponse(**handler_result)
-            return {"toolCallId": tool_call_id, "result": envelope.model_dump()}
+            return {"toolCallId": tool_call_id, "result": handler_result}
         except Exception as e:
             return {"toolCallId": tool_call_id, "error": str(e)}
 
