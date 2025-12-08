@@ -117,7 +117,7 @@ async def handle_vapi_tool_calls(payload: VapiToolCallsEnvelope, request: Reques
         logger.info(f"Processing tool call: {name} (id: {tool_call_id})")
 
         if not name:
-            logger.error(f"Tool call {tool_call_id} missing function name")
+            logger.error(f"Tool call {tool_call_id} missing function name", f"let's have this", call)
             return {"toolCallId": tool_call_id, "error": "tool call missing function name"}
 
         try:
