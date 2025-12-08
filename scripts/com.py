@@ -42,6 +42,7 @@ def list_outlook_calendar_events(
     """
 
     print("=== Step 2: Listing Outlook events with OUTLOOK_LIST_EVENTS ===")
+    com = AsyncComposio()
     result = composio.tools.execute(
         slug="OUTLOOK_LIST_EVENTS",
         user_id=user_id,
@@ -80,17 +81,26 @@ def list_outlook_calendar_events(
 async def main():
     # composio = create_composio_client()
     load_dotenv()
-    composio = AsyncComposio()
-    github_tools = await composio.tools.list(
-        toolkit_slug="OUTLOOK",limit=100
-        # user_id="ac_ZIs4yrRchWgc",  # Required: Your user ID (e.g., from connected accounts)
-        # toolkits=["outlook"], limit=100  # The integration/toolkit slug (case-sensitive)
-    )
+    composio = Composio()
+    toolkit = composio.toolkits.get(slug="slack")
+
+    # Extract and print version information
+
+    print(f"Toolkit: {toolkit.name}")
+
+    print(f"Current Version: {toolkit.meta.version}")
+
+    print(f"Available Versions: {toolkit.meta.available_versions}")
+    # github_tools = await composio.tools.list(
+    #     toolkit_slug="OUTLOOK",limit=100
+    #     # user_id="ac_ZIs4yrRchWgc",  # Required: Your user ID (e.g., from connected accounts)
+    #     # toolkits=["outlook"], limit=100  # The integration/toolkit slug (case-sensitive)
+    # )
 
     # Print the tools (each is a Tool object with slug, description, input schema, etc.)
 
-    for tool in github_tools:
-        print(f"Tool: {tool}")
+    # for tool in github_tools:
+    #     print(f"Tool: {tool}")
     # --- If you already connected Outlook before and just want the first ACTIVE account,
     # you can try to fetch it instead of re-authenticating:
     #

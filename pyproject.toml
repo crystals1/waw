@@ -11,6 +11,8 @@ dependencies = [
     "composio-client>=1.18.0",
     "fastapi>=0.115.0",
     "uvicorn>=0.30.0",
+    "requests>=2.32.5",
+    "composio>=0.9.4",
 ]
 
 [project.optional-dependencies]

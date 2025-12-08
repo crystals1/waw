@@ -1,21 +1,39 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+import asyncio
+from typing import Any, Dict, List, Optional, Annotated
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.params import Depends
 from pydantic import BaseModel
 
-from .providers.base import ToolSpec
-from .tool_registry import build_registry
+from .client import ComposioWrapper
 
 
 class ToolCall(BaseModel):
-    toolCallId: str
-    input: Dict[str, Any] = {}
+    """
+    Represents a single tool call from Vapi.
+    Ref: https://docs.vapi.ai/tools/custom-tools#request-format
+    """
+    id: str
+    type: str = "function"
+    function: Dict[str, Any] = {}
+
+
+
+class VapiMessage(BaseModel):
+    """The nested 'message' object in the Vapi payload."""
+    type: str
+    toolCallList: List[ToolCall] = []
 
 
 class VapiRequest(BaseModel):
-    toolCallList: List[ToolCall]
+    """Top-level Vapi webhook request."""
+    message: VapiMessage
+
+
+class VapiToolCallsEnvelope(BaseModel):
+    message: Dict[str, Any]
 
 
 class ToolExecuteResponse(BaseModel):
@@ -26,33 +44,40 @@ class ToolExecuteResponse(BaseModel):
     session_info: Optional[Any] = None
 
 
+class ToolListRequest(BaseModel):
+    """Payload for listing Vapi-ready tools by slug."""
 
-def execute_call(
-    tool_name: str,
-    call: ToolCall,
-    connected_account_id: Optional[str] = None,
-) -> Dict[str, Any]:
-    registry = build_registry(connected_account_id)
-    spec = registry.get(tool_name)
-
-    if spec is None:
-        return {"toolCallId": call.toolCallId, "error": f"tool '{tool_name}' not found"}
-
-    result = spec.handler(**(call.input or {}))
-
-    if hasattr(result, "__await__"):
-        # allow async handlers; FastAPI will await below
-        return result  # type: ignore[return-value]
-
-    return result  # type: ignore[return-value]
-
+    toolkits: List[str]
+    tools: List[str] = None
 
 app = FastAPI()
 
+def get_composio_wrapper():
+    composiowrapper = ComposioWrapper()
 
-@app.post("/tools/{tool_name}")
-async def invoke_tool(tool_name: str, payload: VapiRequest, request: Request) -> Dict[str, Any]:
-    results: List[Dict[str, Any]] = []
+    return composiowrapper
+
+
+@app.post("/vapi/tools")
+async def list_vapi_tools(
+    payload: ToolListRequest,
+    composio: Annotated[ComposioWrapper, Depends(dependency=get_composio_wrapper)],
+):
+    if not payload.toolkits:
+        raise HTTPException(
+            status_code=400,
+            detail="'slugs' must be a non-empty array of strings",
+        )
+
+    try:
+        tools = composio.list_tools_for_vapi(toolkits=payload.toolkits, tools=payload.tools)
+    except ValueError as exc:
+        # Bubble up missing env vars or similar configuration issues as 400s
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return {"tools": tools}
+@app.post("/vapi/tool-calls")
+async def handle_vapi_tool_calls(payload: VapiToolCallsEnvelope, request: Request, composio: Annotated[ComposioWrapper,Depends(dependency=get_composio_wrapper)]) -> Dict[str, Any]:
     connected_account_id = request.query_params.get("connected_account_id")
 
     if not connected_account_id:
@@ -61,68 +86,33 @@ async def invoke_tool(tool_name: str, payload: VapiRequest, request: Request) ->
             detail="connected_account_id query parameter is required on tool execution",
         )
 
-    for call in payload.toolCallList:
-        handler_result = execute_call(
-            tool_name,
-            call,
-            connected_account_id=connected_account_id,
+    message = payload.message or {}
+    tool_calls = message.get("toolCallList") or []
+    if not tool_calls:
+        raise HTTPException(
+            status_code=400,
+            detail="No tool calls found in Vapi payload",
         )
-        if hasattr(handler_result, "__await__"):
-            handler_result = await handler_result  # type: ignore[assignment]
-        envelope = ToolExecuteResponse(**handler_result)
-        results.append({"toolCallId": call.toolCallId, "result": envelope.model_dump()})
 
-    return {"results": results}
+    async def process_tool_call(call: Dict[str, Any]) -> Dict[str, Any]:
+        name = call.get("name")
+        tool_call_id = call.get("id") or call.get("toolCallId")
 
+        if not name:
+            return {"toolCallId": tool_call_id, "error": "tool call missing function name"}
 
-def _build_tool_views(specs: List[ToolSpec]) -> Tuple[List[Dict[str, Any]], Dict[str, List[Dict[str, Any]]]]:
-    grouped: Dict[str, List[Dict[str, Any]]] = {}
-    tool_list: List[Dict[str, Any]] = []
+        try:
+            handler_result = await composio.execute_tool(
+                tool=name,
+                arguments=call.get("arguments") or {},
+                connected_account_id=connected_account_id,
+            )
+            envelope = ToolExecuteResponse(**handler_result)
+            return {"toolCallId": tool_call_id, "result": envelope.model_dump()}
+        except Exception as e:
+            return {"toolCallId": tool_call_id, "error": str(e)}
 
-    for spec in specs:
-        tool_info = {
-            "name": spec.name,
-            "description": spec.description,
-            "parameters": spec.parameters,
-            "transport_hint": spec.transport_hint,
-            "provider": spec.provider,
-        }
-        tool_list.append(tool_info)
-        provider_key = spec.provider or "unknown"
-        grouped.setdefault(provider_key, []).append(tool_info)
+    results = await asyncio.gather(*(process_tool_call(call) for call in tool_calls))
+    return {"results": list(results)}
 
-    return tool_list, grouped
-
-
-@app.get("/tools")
-async def list_tools(
-    tools: Optional[str] = Query(None, description="Comma separated tool names to include"),
-    connected_account_id: Optional[str] = Query(
-        None, description="Override the connected_account_id used by the providers"
-    ),
-) -> Dict[str, Any]:
-    if not connected_account_id:
-        raise HTTPException(status_code=400, detail="connected_account_id query parameter is required")
-    registry = build_registry(connected_account_id)
-    allowed = tools.split(",") if tools else None
-    specs = registry.specs(allowed)
-    tool_list, grouped = _build_tool_views(specs)
-    return {"tools": tool_list, "by_provider": grouped}
-
-
-@app.get("/tools/by-provider")
-async def tools_by_provider(
-    tools: Optional[str] = Query(None, description="Comma separated tool names to include"),
-    connected_account_id: Optional[str] = Query(
-        None, description="Override the connected_account_id used by the providers"
-    ),
-) -> Dict[str, Dict[str, List[Dict[str, Any]]]]:
-    if not connected_account_id:
-        raise HTTPException(status_code=400, detail="connected_account_id query parameter is required")
-    registry = build_registry(connected_account_id)
-    allowed = tools.split(",") if tools else None
-    _, grouped = _build_tool_views(registry.specs(allowed))
-    return {"by_provider": grouped}
-
-
-__all__ = ["app", "invoke_tool"]
+__all__ = ["app"]
