@@ -10,6 +10,14 @@ from pydantic import BaseModel
 
 from .client import ComposioWrapper
 
+# Configure logging to output to stdout for Railway
+logging.basicConfig(
+    level=logging.DEBUG,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler()  # This outputs to stdout
+    ]
+)
 logger = logging.getLogger(__name__)
 
 
@@ -111,17 +119,18 @@ async def handle_vapi_tool_calls(payload: VapiToolCallsEnvelope, request: Reques
         )
 
     async def process_tool_call(call: Dict[str, Any]) -> Dict[str, Any]:
-        name = call.get("name")
+        function = call['function']
+        name = function.get("name")
         tool_call_id = call.get("id") or call.get("toolCallId")
         
         logger.info(f"Processing tool call: {name} (id: {tool_call_id})")
 
         if not name:
-            logger.error(f"Tool call {tool_call_id} missing function name", f"let's have this", call)
+            logger.error(f"Tool call {tool_call_id} missing function name")
             return {"toolCallId": tool_call_id, "error": "tool call missing function name"}
 
         try:
-            arguments = call.get("arguments") or {}
+            arguments = function.get("arguments") or {}
             logger.debug(f"Executing tool {name} with arguments: {arguments}")
             
             handler_result = await composio.execute_tool(
