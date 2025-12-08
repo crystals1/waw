@@ -47,8 +47,8 @@ class ToolExecuteResponse(BaseModel):
 class ToolListRequest(BaseModel):
     """Payload for listing Vapi-ready tools by slug."""
 
-    toolkits: List[str]
-    tools: List[str] = None
+    toolkits: Optional[List[str]] = None
+    tools: Optional[List[str]] = None
 
 app = FastAPI()
 
@@ -63,10 +63,16 @@ async def list_vapi_tools(
     payload: ToolListRequest,
     composio: Annotated[ComposioWrapper, Depends(dependency=get_composio_wrapper)],
 ):
-    if not payload.toolkits:
+    # Require at least one of toolkits or tools to be provided
+    if not payload.toolkits and not payload.tools:
         raise HTTPException(
             status_code=400,
-            detail="'slugs' must be a non-empty array of strings",
+            detail="Either 'toolkits' or 'tools' must be provided",
+        )
+    if payload.toolkits and payload.tools:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide either 'toolkits' or 'tools', not both",
         )
 
     try:

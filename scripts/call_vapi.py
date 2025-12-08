@@ -6,7 +6,8 @@ import sys
 from typing import List
 
 import requests
-
+from dotenv import load_dotenv
+load_dotenv()
 
 def _require_env(key: str) -> str:
     val = os.getenv(key)
@@ -15,14 +16,15 @@ def _require_env(key: str) -> str:
     return val
 
 
-def fetch_tools(slugs: List[str]) -> list:
-    if not slugs:
+def fetch_tools(tools: List[str] = None, toolkits: List[str] = None) -> list:
+    if not tools and not toolkits:
         return []
-
+    if tools and toolkits:
+        raise ValueError("Provide either 'tools' or 'toolkits', not both")
     base_url = os.getenv("AIOS_BASE_URL", "http://localhost:8000").rstrip("/")
     resp = requests.post(
         f"{base_url}/vapi/tools",
-        json={"slugs": slugs},
+        json={"tools": tools},
         timeout=10,
     )
     resp.raise_for_status()
@@ -33,12 +35,13 @@ def fetch_tools(slugs: List[str]) -> list:
 def build_payload(tools: list) -> dict:
     prompt = (
         "You are a concise retail assistant that helps callers choose and order a MacBook. "
+        "Be Brief"
         "Clarify their needs (size, chip, RAM, storage, budget), suggest 1-2 fits, and offer to place the order."
         "If the user asks for the manager Mahdi, use the outlook tools to find a suitable time in his calendar and schedule a call back."
     )
 
     return {
-        "phoneNumberId": "975c8873-95de-4e8f-8ec0-4660a2082e16",
+        "phoneNumberId": "2f22e85d-5033-41b8-8135-fab935e0567f",
         "customer": {
             "name": "mahdi messai",
             "number": "+442039702126",
@@ -53,13 +56,13 @@ def build_payload(tools: list) -> dict:
             },
             "model": {
                 "messages": [{"content": prompt, "role": "system"}],
-                "provider": "openai",
-                "model": os.getenv("VAPI_MODEL", "gpt-4.1"),
+                "provider": "anthropic",
+                "model": "claude-haiku-4-5-20251001",
                 "tools": tools,
-                "temperature": 0.0,
-                "maxTokens": 1500,
+                "temperature": 0.3,
+                "maxTokens": 1000,
             },
-            "voice": {"voiceId": "LrLmdJKFulHhIm3zTngO", "provider": "cartesia"},
+            "voice": {"voiceId": "57dcab65-68ac-45a6-8480-6c4c52ec1cd1", "provider": "cartesia"},
             "firstMessage": "Hi Mahdi",
             "maxDurationSeconds": 2600,
         },
@@ -72,11 +75,11 @@ def main() -> None:
     call_url = os.getenv("VAPI_CALL_URL")
     if not call_url:
         base = os.getenv("VAPI_BASE_URL", "https://api.vapi.ai").rstrip("/")
-        call_url = f"{base}/v1/call"
+        call_url = f"{base}/call"
 
-    tool_slugs_env = os.getenv("VAPI_TOOL_SLUGS", "")
-    tool_slugs = [slug.strip() for slug in tool_slugs_env.split(",") if slug.strip()]
-    tools = fetch_tools(tool_slugs)
+    # tool_slugs_env = os.getenv("VAPI_TOOL_SLUGS", "")
+    # tool_slugs = [slug.strip() for slug in tool_slugs_env.split(",") if slug.strip()]
+    tools = fetch_tools(tools=["OUTLOOK_LIST_EVENTS", "OUTLOOK_LIST_CALENDARS"])
 
     payload = build_payload(tools)
 

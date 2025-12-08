@@ -109,9 +109,6 @@ class ComposioWrapper:
                     "server": {
                         "url": f"{base_url.rstrip('/')}/vapi/tool-calls?connected_account_id={connected_account_id}",
                     },
-                    "maxTokens":20000,
-                    "async":False,
-
                 }
             )
 
@@ -138,4 +135,3 @@ if __name__ == "__main__":
     import asyncio
 
     asyncio.run(main())
-
